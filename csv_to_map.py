@@ -125,8 +125,11 @@ def create_map_html(
         initial_style_key = next(iter(map_styles))
         print(f"Requested style not available; falling back to '{initial_style_key}'.")
 
-    avg_lat = sum(r["lat"] for r in with_coords) / len(with_coords)
-    avg_lon = sum(r["lon"] for r in with_coords) / len(with_coords)
+    # Start view: a box around all photos, so every pin is visible when the map opens.
+    min_lat = min(r["lat"] for r in with_coords)
+    max_lat = max(r["lat"] for r in with_coords)
+    min_lon = min(r["lon"] for r in with_coords)
+    max_lon = max(r["lon"] for r in with_coords)
 
     features: List[dict[str, Any]] = []
     for r in with_coords:
@@ -208,8 +211,10 @@ def create_map_html(
     var map = new maplibregl.Map({{
       container: 'map',
       style: '{style_url}',
-      center: [{avg_lon}, {avg_lat}],
-      zoom: 11
+      bounds: [[{min_lon}, {min_lat}], [{max_lon}, {max_lat}]],
+      // Extra room on the right for the page labels; maxZoom keeps a single
+      // place (or photos all in one spot) from zooming in to street level.
+      fitBoundsOptions: {{ padding: {{ top: 60, bottom: 40, left: 40, right: 120 }}, maxZoom: 13 }}
     }});
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
     var clusterCharsPerLine = {CLUSTER_CHARS_PER_LINE};

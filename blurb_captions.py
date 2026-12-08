@@ -43,6 +43,12 @@ RESIZE_LAYOUT = True    # True = run internal resize of text/image containers in
 ENABLE_GPS = True       # If False: no place name in captions; lat/lon still in CSV / used for weather when on
 ENABLE_WEATHER = True   # If False: do not fetch/write weather
 
+# Your home country as a two-letter code ("se", "no", "dk", "fi", "de", "us", ...).
+# Photos taken outside it get the country after the place name: "Gilleleje, Danmark".
+# Place and country names are looked up in the book's LANGUAGE (see below).
+# None = never add the country.
+HOME_COUNTRY = "se"
+
 # Reference date for age / days until birthday in captions (see format_age). None = disable.
 BIRTH_DATE = date(2023, 5, 14)
 
@@ -159,7 +165,19 @@ def get_exif_from_blob(blob: bytes) -> ExifData:
                 return val.decode("utf-8", errors="replace").strip("\x00")
             return str(val).strip()
 
-        dt = _str(exif.get(36867)) or _str(exif.get(306))  # DateTimeOriginal, DateTime
+        # DateTimeOriginal (36867) and DateTimeDigitized (36868) live in the Exif
+        # sub-IFD (0x8769), not in the main IFD that exif.get() reads. DateTime (306)
+        # in the main IFD is often the last edit/export time, so it is only a fallback.
+        try:
+            exif_ifd = exif.get_ifd(0x8769)
+        except Exception:
+            exif_ifd = {}
+        dt = (
+            _str(exif_ifd.get(36867))   # DateTimeOriginal – when the photo was taken
+            or _str(exif.get(36867))    # same tag, in case a tool put it in the main IFD
+            or _str(exif_ifd.get(36868))  # DateTimeDigitized
+            or _str(exif.get(306))      # DateTime – last resort
+        )
         caption = _str(exif.get(270))  # ImageDescription
 
         gps = None
@@ -335,6 +353,30 @@ def format_age(dt_str: str) -> str:
     return _sv_månader(months_age)
 
 
+def _place_from_address(address: dict) -> str:
+    """Place name from a Nominatim address, plus ", Country" when outside HOME_COUNTRY."""
+    place = ""
+    for key in ("city", "town", "village", "suburb", "hamlet"):
+        val = (address.get(key) or "").strip()
+        if val:
+            place = val
+            break
+    if not place:
+        mun = (address.get("municipality") or "").strip()
+        for suffix in (" kommun", " Kommun", " Municipality"):
+            if mun.endswith(suffix):
+                mun = mun[: -len(suffix)].strip()
+        place = mun
+    if not place:
+        return ""
+
+    country = (address.get("country") or "").strip()
+    country_code = (address.get("country_code") or "").strip().lower()
+    if HOME_COUNTRY and country and country_code and country_code != HOME_COUNTRY.lower():
+        return f"{place}, {country}"
+    return place
+
+
 def _get_city_from_coords(lat: float, lon: float) -> str:
     """Reverse geocoding via Nominatim. Returns empty string on failure."""
     try:
@@ -344,18 +386,18 @@ def _get_city_from_coords(lat: float, lon: float) -> str:
         return ""
     try:
         geolocator = Nominatim(user_agent="blurb-exif")
-        location = geolocator.reverse(f"{lat}, {lon}", timeout=10, addressdetails=True)
+        location = geolocator.reverse(
+            f"{lat}, {lon}",
+            timeout=10,
+            addressdetails=True,
+            # Names in the book's language where OpenStreetMap has one
+            # ("Köpenhamn, Danmark" for SV, "Copenhagen, Denmark" for EN);
+            # otherwise the local name.
+            language=LANGUAGE.lower(),
+        )
         if location is None or not location.raw:
             return ""
-        address = location.raw.get("address", {})
-        for key in ("city", "town", "village", "suburb", "hamlet"):
-            val = address.get(key, "").strip()
-            if val:
-                return val
-        mun = address.get("municipality", "").strip()
-        if mun:
-            return mun.replace(" kommun", "").replace(" Kommun", "").strip()
-        return ""
+        return _place_from_address(location.raw.get("address", {}))
     except (GeocoderTimedOut, GeocoderServiceError, Exception):
         return ""
 
@@ -370,7 +412,9 @@ def _get_weather_from_openmeteo(
             f"?latitude={lat}&longitude={lon}"
             f"&start_date={date_str}&end_date={date_str}"
             "&hourly=temperature_2m,weather_code"
-            "&timezone=Europe/Stockholm"
+            # EXIF time is local time where the photo was taken, so ask for hours
+            # in the local time zone of the coordinates (not always Stockholm).
+            "&timezone=auto"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "blurb-exif/1.0"})
         with urllib.request.urlopen(req, timeout=15) as resp:
@@ -839,16 +883,21 @@ def build_caption_html(
     bildtext: str,
 ) -> str:
     """Bygger HTML enligt BookWright-format."""
-    parts = ['<p class="align-left line-height-qt">']
+    # Collect only the pieces that exist, then put " · " between them, so the line
+    # never starts or ends with a separator (e.g. when BIRTH_DATE is None).
+    segments = []
     if plats:
-        parts.append(f"{SPAN}<strong>{html.escape(plats)}</strong></span>")
-    meta_parts = [datum_long, klockslag, väder]
-    meta = " · ".join(p for p in meta_parts if p)
-    if meta or ålder:
-        sep = " · " if plats else ""
-        parts.append(f"{SPAN}{sep}{html.escape(meta)} · </span>")
+        segments.append(f"<strong>{html.escape(plats)}</strong>")
+    meta = " · ".join(html.escape(p) for p in (datum_long, klockslag, väder) if p)
+    if meta:
+        segments.append(meta)
     if ålder:
-        parts.append(f"{SPAN}<em>{html.escape(ålder)}</em></span>")
+        segments.append(f"<em>{html.escape(ålder)}</em>")
+
+    parts = ['<p class="align-left line-height-qt">']
+    for i, seg in enumerate(segments):
+        sep = " · " if i > 0 else ""
+        parts.append(f"{SPAN}{sep}{seg}</span>")
     parts.append("</p>")
     if bildtext:
         parts.append("<p class=\"align-left line-height-qt\">")

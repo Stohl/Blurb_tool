@@ -17,11 +17,13 @@ Stockholm · tue 15 Jul 2025 · 14:30 · 22°C ☀︎ · 8 months
 First visit at the beach, 
 ```
 
-You can turn each part on or off (place, weather, age), choose **Swedish or English** for the date and age line (`CAPTION_LANG`), and choose short or full weekday/month words (`ABBREVIATE_TEXT`).
+Photos taken abroad get the country after the place name, e.g. `Gilleleje, Denmark` (or `Gilleleje, Danmark` with `LANGUAGE = "SV"`). Set your home country with `HOME_COUNTRY`.
+
+You can turn each part on or off (place, weather, age), choose **Swedish or English** for the date, age line and place names (`LANGUAGE`), and choose short or full weekday/month words (`SHORT_TEXT`).
 
 **`csv_to_map.py`** takes the sidecar CSV the first script creates and builds a single-page HTML map showing where each photo was taken, with book page numbers as markers. Nice for remembering where everything was shot.
 
-The map works out of the box without any API key, using free [OpenFreeMap](https://openfreemap.org/) styles (Liberty, Bright, Positron). If you have a [MapTiler](https://cloud.maptiler.com/) key you can pass it in to unlock asnd make custom maps.
+The map works out of the box without any API key, using free [OpenFreeMap](https://openfreemap.org/) styles (Liberty, Bright, Positron). If you have a [MapTiler](https://cloud.maptiler.com/) key you can pass it in to unlock more styles and make custom maps.
 
 ---
 
@@ -103,10 +105,11 @@ Near the top of `blurb_captions.py` you'll find a few toggles:
 |--------|--------------|
 | `RESIZE_LAYOUT` | Automatically adjusts photo and text box sizes on each page |
 | `ENABLE_GPS` | Show the place name in the caption |
+| `HOME_COUNTRY` | Two-letter code of your home country (`"se"`, `"no"`, `"dk"` …). Photos taken elsewhere get `, Country` after the place name. `None` = never add the country |
 | `ENABLE_WEATHER` | Show weather in the caption |
 | `BIRTH_DATE` | Set a birthday to get age or countdown text per photo |
-| `CAPTION_LANG` | `"EN"` or `"SV"` — language for the **date** and **age/countdown** line (not the caption from EXIF). See comments in the script for example phrases. |
-| `ABBREVIATE_TEXT` | Short weekday/month (`Tue` / `Jul`) vs full words |
+| `LANGUAGE` | `"EN"` or `"SV"` — language for the **date**, **age/countdown** line and **place/country names** (not the caption from EXIF). See comments in the script for how to add another language. |
+| `SHORT_TEXT` | Short weekday/month/age words (`Tue` / `Jul` / `wk`) vs full words |
 
 Near the top of `csv_to_map.py`:
 
@@ -122,6 +125,8 @@ Near the top of `csv_to_map.py`:
 ## The CSV
 
 After the first run, a CSV file appears next to your book (same base name as the input `.blurb`, e.g. `album.csv` for `album.blurb`). You can edit it to fix place names or add locations for photos without GPS. The script will never overwrite values you've entered yourself.
+
+Place names and weather already in the CSV are reused, not looked up again. To have the script look one up again (for example after changing `LANGUAGE` or `HOME_COUNTRY`), clear that cell and run the script once more.
 
 ---
 
